@@ -290,14 +290,33 @@ In missed_terms list the exact lecture terms the student should have used but di
     return '<div class="md gem-md">' + h.split(/\n+/).filter(p => p.trim()).map(p => '<p>' + p.replace(/^\s*-\s+/, '• ').replace(/^\s*(\((?:[a-f]|[ivx]{1,4})\))/, '<b>$1</b>') + '</p>').join('') + '</div>';
   }
   function answerBlock(text) {
+    if (text) queueRu(text);                       // translation is prepared in the background right away
     return `<div class="gem-ans" data-src="${escH(text)}"><div class="gem-en">${fmt(text)}</div><div class="gem-ru" hidden></div>
       <button class="btn gem-tr" type="button">🇷🇺 Перевод на русский</button></div>`;
   }
+  const TR_SYS = 'Translate FBIS exam answers into simple, natural Russian for a student. Keep the same lines and the (a)/(b) labels. Keep every ==highlight== mark around the same idea. For each lecture term write the Russian term and the English term in brackets once, e.g. ==асимметрия информации (information asymmetry)==. Keep all numbers and formulas.';
+  const ruId = async t => 'fbis:ru:' + await sha(t);
+  const ruMem = new Map();                         // text → promise of translation (while it is being made)
+  let ruQueue = [], ruTimer = null;
+  function queueRu(t) { ruQueue.push(t); clearTimeout(ruTimer); ruTimer = setTimeout(() => { const q = ruQueue; ruQueue = []; prefetchRu(q); }, 80); }
+  async function prefetchRu(texts) {
+    const todo = [];
+    for (const t of [...new Set(texts)]) if (!ruMem.has(t) && !ls.get(await ruId(t))) todo.push(t);
+    for (let i = 0; i < todo.length; i += 6) {     // up to 6 answers per request, requests run in parallel
+      const chunk = todo.slice(i, i + 6);
+      const p = ask({ parts: [{ text: JSON.stringify(chunk) }], temperature: 0.1, maxTokens: 12000,
+        system: TR_SYS + ' You get a JSON array of answers. Return {items:[…]} with exactly one translation per answer, same order.',
+        schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'string' } } }, required: ['items'] } })
+        .then(async r => { const it = (r.data && r.data.items) || []; if (it.length === chunk.length) for (let j = 0; j < chunk.length; j++) ls.set(await ruId(chunk[j]), it[j]); })
+        .catch(() => {});
+      chunk.forEach(t => ruMem.set(t, p.then(async () => ls.get(await ruId(t)) || '')));
+    }
+  }
   async function translate(text) {
-    const id = 'fbis:ru:' + await sha(text), c = ls.get(id);
-    if (c) return c;
-    const r = await ask({ parts: [{ text }], temperature: 0.1, maxTokens: 4000,
-      system: 'Translate this FBIS exam answer into simple, natural Russian for a student. Keep the same lines and the (a)/(b) labels. Keep every ==highlight== mark around the same idea. For each lecture term write the Russian term and the English term in brackets once, e.g. ==асимметрия информации (information asymmetry)==. Keep all numbers and formulas. Output only the translation.' });
+    const id = await ruId(text);
+    if (ls.get(id)) return ls.get(id);
+    if (ruMem.has(text)) { const v = await ruMem.get(text); if (v) return v; }
+    const r = await ask({ parts: [{ text }], temperature: 0.1, maxTokens: 4000, system: TR_SYS + ' Output only the translation.' });
     ls.set(id, r.text);
     return r.text;
   }
