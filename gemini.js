@@ -22,10 +22,27 @@
   const keySource = () => ls.get(LS_KEY) ? 'твой ключ из поля API key' : (window.LOCAL_GEMINI_KEY ? 'локальный файл local_key.js' : (EMBED.length ? 'встроенные ключи сайта (' + EMBED.length + ')' : ''));
   const model = () => ls.get(LS_MODEL) || MODELS[0];
 
+  // ---------- model health: skip overloaded models, prefer the fastest one ----------
+  const HKEY = 'fbis:gem_health';
+  const health = () => { try { return JSON.parse(localStorage.getItem(HKEY)) || {}; } catch (e) { return {}; } };
+  const saveHealth = h => { try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch (e) {} };
+  function markBusy(m) { const h = health(); h[m] = Object.assign(h[m] || {}, { busyUntil: Date.now() + 120000 }); saveHealth(h); }
+  function markOk(m, ms) { const h = health(); const o = h[m] || {}; o.busyUntil = 0; o.ms = o.ms ? Math.round(o.ms * 0.6 + ms * 0.4) : ms; h[m] = o; saveHealth(h); }
+  function modelOrder() {
+    const h = health(), now = Date.now(), pick = ls.get(LS_MODEL);
+    const score = m => ((h[m] && h[m].busyUntil > now) ? 1e9 : 0) + (m === pick ? -1e6 : 0) + ((h[m] && h[m].ms) || 20000 + MODELS.indexOf(m));
+    return MODELS.slice().sort((a, b) => score(a) - score(b));
+  }
+
   async function callOnce(m, body, k) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify(body)
-    });
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 150000);   // hung request → next model
+    let r;
+    try {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify(body), signal: ctl.signal
+      });
+    } catch (e) { const er = new Error(e.name === 'AbortError' ? 'Модель слишком долго не отвечает' : e.message); er.status = 503; throw er; }
+    finally { clearTimeout(timer); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error((j.error && j.error.message) || ('HTTP ' + r.status)); e.status = r.status; throw e; }
     const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
@@ -40,22 +57,25 @@
     const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature, maxOutputTokens: maxTokens } };
     if (system) body.systemInstruction = { parts: [{ text: system }] };
     if (schema) { body.generationConfig.responseMimeType = 'application/json'; body.generationConfig.responseSchema = schema; }
-    const order = [model(), ...MODELS.filter(m => m !== model())];
     const ks = keys();
     let last;
-    for (let pass = 0; pass < 2; pass++) {               // pass 2: short wait, then try all again
-      if (pass) await new Promise(r => setTimeout(r, 4000));
+    for (let pass = 0; pass < 3; pass++) {               // all models busy → wait a bit, try again
+      if (pass) await new Promise(r => setTimeout(r, 5000 * pass));
+      const order = pass ? MODELS.slice() : modelOrder();
       for (const m of order) {
-        for (const k of ks) {                            // one key's quota used up / key bad → next key
+        for (const k of ks) {                            // 429 = this key's quota used up → next key
+          const t0 = Date.now();
           try {
             const { text, model: used } = await callOnce(m, body, k);
+            markOk(m, Date.now() - t0);
             if (!schema) return { text, model: used };
             const clean = text.replace(/^```(?:json)?\s*|\s*```$/g, '');
             return { data: JSON.parse(clean), model: used };
           } catch (e) {
             last = e;
+            if ([500, 503].includes(e.status)) { markBusy(m); break; }   // model overloaded → next model at once
             if (e.status === 404) break;                 // model missing → next model
-            if (![400, 403, 429, 500, 503].includes(e.status)) throw e;
+            if (![400, 403, 429].includes(e.status)) throw e;
           }
         }
       }
