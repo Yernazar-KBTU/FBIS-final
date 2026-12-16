@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIS4 Open — Q1–Q2 с Gemini</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme.css">
+<style>
+.modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.modes .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.filebox{border:1px dashed var(--line);border-radius:var(--radius);padding:14px;background:var(--card);margin:12px 0}
+.filebox ul{margin:6px 0 0 18px;padding:0;font-size:14px}
+.part{margin-top:26px}
+.gen{margin-top:10px;border-left:4px solid var(--ok);padding:8px 14px;background:var(--ok-soft);border-radius:10px}
+.prog{font-weight:600}
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="index.html#/">FBIS Final</a>
+  <nav>
+    <a href="index.html#/lectures">Шпаргалки</a>
+    <a href="index.html#/videos">Видео</a>
+    <a href="index.html#/tests">Тесты</a>
+    <a href="index.html#/open" class="on">Open questions</a>
+  </nav>
+</header>
+<main id="app" class="sis"></main>
+<footer class="credit" style="text-align:center;color:var(--muted,#888);font-size:14px;padding:28px 16px 40px">Сделал Ерназар Алтынбеков · Instagram: <a href="https://instagram.com/e.haitani" target="_blank" rel="noopener">@e.haitani</a></footer>
+<script src="data/lectures.js"></script>
+<script src="data/bank_open.js"></script>
+<script src="local_key.js"></script>
+<script src="gemini.js"></script>
+<script>
+(function () {
+  const $app = document.getElementById('app');
+  const get = (k, d) => { try { const v = localStorage.getItem('fbis:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+  const set = (k, v) => { try { localStorage.setItem('fbis:' + k, JSON.stringify(v)); } catch (e) {} };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const md = s => '<div class="md">' + esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').split(/\n{2,}/).map(p => '<p>' + p.replace(/\n/g, '<br>') + '</p>').join('') + '</div>';
+
+  // ---------- the assignment (sis4/BIS_SIS4_6.pdf) ----------
+  const TASK = `SIS4 assignment "Business Intelligence for Entrepreneurial Decision-Making" (10 points). The student plans a new business and builds a small BI solution.
+Part 1 Business idea and market selection (1 pt): what business, which city/market, potential customers, specific business decision to make with market data.
+Part 2 Market research and data collection (2 pts): at least 3 competitors, 20–25 real observations; fields: Observation ID, Competitor, Product/Service, Category, Price, Quantity/Size, Date, Source URL; explain where/how data were collected, links, ≥5 screenshots, what was unavailable; no invented data.
+Part 3 Data preparation and processing (1 pt): consistent dataset; missing values, duplicates, inconsistent formats; standardize units (price per kg/litre/item); explain at least one preparation operation; show how two observations were processed/checked; why data quality matters for BI.
+Part 4 BI dashboard (2 pts): ≥3 KPIs (median market price, min/max competitor prices, price differences), ≥2 visualizations, clear titles/labels/units; explain each KPI and how it was calculated; charts must have a managerial purpose.
+Part 5 Business analysis and financial evaluation (2 pts): A) ≥2 findings: what, numerical evidence, why it matters. B) selling price, variable cost per unit, monthly fixed costs; Contribution margin = Price − Variable cost; Break-even quantity = Fixed costs ÷ CM, rounded UP; then variable cost +10% → recalculate break-even and discuss; separate collected market data from assumptions.
+Part 6 Recommendation and limitations (2 pts): evaluate low-price, differentiation, no-entry; recommend one and why; which dashboard findings support it; main risks; additional information needed before investing real money; how the dashboard will be updated and used to monitor the business; how BI improved decision-making (data → information → analysis → business decision). Disclose AI use.`;
+  const GENERAL = `General criteria for a strong exam answer about the student's own SIS4 project: answers every sub-question; concrete project facts (business, city, customers, competitors, number of observations); real numbers with units and currency; correct formulas: CM = price − variable cost, break-even = fixed costs ÷ CM rounded up, recalculation after a change (e.g. VC +10%) with the consequence; KPIs explained with how they were calculated; a clear managerial conclusion linked to the decision; course terms (BI, KPI, data quality, contribution margin, break-even, differentiation, expected value, four stages of decision making); complete English sentences.`;
+
+  // ---------- all possible questions per part ----------
+  const B = {}; (window.OPEN || []).forEach(o => B[o.id] = o);
+  const bank = id => B[id] ? { id, pts: B[id].pts, q: B[id].q, key: B[id].a } : null;
+  const PARTS = [
+    { n: 1, t: 'Part 1. Business idea and market selection', qs: [
+      { id: 'P1a', pts: 3, q: 'Your BI project. What business did you plan to establish, in which city or market, and who are your potential customers? [3]' },
+      { id: 'P1b', pts: 3, q: 'What specific business decision did you want to make using market data, and why was a BI approach better than intuition? [3]' },
+      bank('ZO1')] },
+    { n: 2, t: 'Part 2. Market research and data collection', qs: [
+      { id: 'P2a', pts: 3, q: 'Which competitors did you study and how many observations did you collect? Explain where and how the data were collected. [3]' },
+      { id: 'P2b', pts: 3, q: 'Which fields does your dataset contain, and what information was unavailable or difficult to collect? Why must observations not be invented? [3]' }] },
+    { n: 3, t: 'Part 3. Data preparation and processing', qs: [
+      bank('S3'),
+      { id: 'P3b', pts: 4, q: 'How did you handle missing values, duplicates or inconsistent formats, and how did you standardize units? Show how two observations were processed or checked. [4]' }] },
+    { n: 4, t: 'Part 4. BI dashboard', qs: [
+      bank('S1'),
+      { id: 'P4a', pts: 4, q: 'Describe the two visualizations in your dashboard: what each shows and what managerial question it answers. [4]' },
+      { id: 'P4b', pts: 2, q: 'Why is an attractive chart without a clear managerial purpose not enough in a BI dashboard? Use your own dashboard as an example. [2]' }] },
+    { n: 5, t: 'Part 5. Business analysis and financial evaluation', qs: [
+      { id: 'P5a', pts: 4, q: 'State two important findings from your market data. For each, give the numerical evidence and explain why it matters for your business. [4]' },
+      bank('ZO2'), bank('S5'), bank('S6'), bank('S7'),
+      { id: 'P5b', pts: 2, q: 'Which of your numbers are collected market data and which are financial assumptions? Why must they be clearly separated? [2]' }] },
+    { n: 6, t: 'Part 6. Recommendation and limitations', qs: [
+      bank('S2'),
+      { id: 'P6a', pts: 4, q: 'Evaluate all three strategies (low-price, differentiation, no-entry) using your evidence, and justify the one you chose. [4]' },
+      { id: 'P6b', pts: 4, q: 'What are the main risks of your recommendation, and what additional information would you need before investing real money? [4]' },
+      bank('S4'),
+      { id: 'P6c', pts: 2, q: 'How did Business Intelligence improve your decision-making process (data → information → analysis → business decision)? [2]' },
+      { id: 'P6d', pts: 2, q: 'Did you use AI tools in the project? How did you verify your data and calculations? [2]' }] }
+  ].map(p => Object.assign(p, { qs: p.qs.filter(Boolean) }));
+  const ALLQ = {}; PARTS.forEach(p => p.qs.forEach(q => { q.part = p.n; ALLQ[q.id] = q; }));
+
+  // ---------- files: kept in IndexedDB so you upload once ----------
+  const IDB = {
+    db: () => new Promise((ok, bad) => { const r = indexedDB.open('fbis-sis4', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); }),
+    async get(k) { const d = await this.db(); return new Promise(ok => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }); },
+    async set(k, v) { const d = await this.db(); return new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = ok; }); }
+  };
+  let FILES = null;   // {parts, info}
+
+  let mode = get('sis:mode', 'a');
+  function render() {
+    const MODES = [['a', 'а) Файлы → готовые ответы'], ['b', 'б) Файлы + мой ответ → проверка'], ['c', 'в) Без файлов → проверка']];
+    let h = `<h1>Q1–Q2: мой проект (SIS4)</h1>
+      <p class="muted">Личная страница: не попадает в GitHub. Вопросы — все возможные по Part 1–6 задания SIS4 (как в 0 варианте). Отвечай на английском полными предложениями.</p>
+      ${GEM.settingsHtml()}
+      <div class="modes">${MODES.map(([k, t]) => `<button class="btn${k === mode ? ' on' : ''}" data-mode="${k}">${t}</button>`).join('')}</div>`;
+    if (mode !== 'c') h += `<div class="filebox"><b>Файлы проекта</b> (PDF отчёт, XLSX, CSV, HTML дашборд — как в папке sis4/):
+        <p><input type="file" id="files" multiple accept=".pdf,.xlsx,.xls,.csv,.html,.htm,.txt"></p>
+        <div id="finfo">${FILES ? '<ul>' + FILES.info.map(i => `<li>${esc(i)}</li>`).join('') + '</ul>' : '<span class="muted">Файлы не выбраны.</span>'}</div>
+        <p><button class="btn" id="clearAll">🗑 Очистить всё (файлы, ответы, проверки)</button></p></div>`;
+    if (mode === 'a') h += `<p><button class="btn primary" id="genAll">Получить ответы на все вопросы</button> <span class="prog" id="prog"></span></p>`;
+    PARTS.forEach(p => {
+      h += `<div class="part"><h2>${esc(p.t)}</h2>`;
+      p.qs.forEach(q => {
+        h += `<div class="card" style="margin:10px 0" data-q="${q.id}"><div class="muted small">${q.id} · ${q.pts} pts</div><p class="gq-q">${esc(q.q)}</p>`;
+        if (mode === 'a') { const g = get('sis:gen:' + q.id, null); h += `<div data-gen>${g ? `<div class="gen">${md(g)}</div>` : ''}</div>`; }
+        else {
+          const r = get('sis:res:' + mode + ':' + q.id, null);
+          h += `<textarea rows="7" placeholder="Answer in English, full sentences, with your real numbers…">${esc(get('sis:ans:' + q.id, ''))}</textarea>
+            <p><button class="btn primary" data-grade>Проверить (Gemini)</button> <span class="muted" data-st></span></p><div data-res>${r ? GEM.gradeHtml(r, md) : ''}</div>`;
+        }
+        h += `</div>`;
+      });
+      h += `</div>`;
+    });
+    $app.innerHTML = h;
+    bind();
+  }
+
+  function bind() {
+    GEM.bindSettings($app, render);
+    const cb = $app.querySelector('#clearAll');
+    if (cb) cb.onclick = async () => {
+      if (!confirm('Удалить загруженные файлы, все ответы Gemini, твои ответы и проверки на этой странице?')) return;
+      await IDB.set('files', null); FILES = null;
+      Object.keys(localStorage).filter(k => k.startsWith('fbis:sis:') && k !== 'fbis:sis:mode').forEach(k => localStorage.removeItem(k));
+      render();
+    };
+    $app.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { mode = b.dataset.mode; set('sis:mode', mode); render(); });
+    const fi = $app.querySelector('#files');
+    if (fi) fi.onchange = async () => {
+      const info = $app.querySelector('#finfo'); info.textContent = 'Читаю файлы…';
+      try { FILES = await GEM.filesToParts([...fi.files]); await IDB.set('files', FILES); render(); }
+      catch (e) { info.textContent = 'Ошибка: ' + e.message; }
+    };
+    const gen = $app.querySelector('#genAll');
+    if (gen) gen.onclick = generateAll;
+    $app.querySelectorAll('[data-q]').forEach(card => {
+      const q = ALLQ[card.dataset.q], ta = card.querySelector('textarea');
+      if (!ta) return;
+      ta.oninput = () => set('sis:ans:' + q.id, ta.value);
+      card.querySelector('[data-grade]').onclick = async e => {
+        const st = card.querySelector('[data-st]'), out = card.querySelector('[data-res]'), btn = e.target;
+        if (ta.value.trim().length < 20) { st.textContent = 'Сначала напиши ответ.'; return; }
+        if (mode === 'b' && !FILES) { st.textContent = 'Сначала выбери файлы проекта (или режим «в»).'; return; }
+        btn.disabled = true; st.textContent = 'Gemini проверяет…';
+        try {
+          const rubric = (mode === 'b' ? 'Assignment requirements:\n' + TASK + '\n\nGrade against the real content of the student files: numbers must match the files.' : GENERAL + '\n\nAssignment requirements:\n' + TASK) +
+            (mode === 'b' && q.key ? '\n\nReference answer written earlier for this student (may help, files win if different):\n' + q.key : '');
+          const r = await GEM.grade({ question: q.q, pts: q.pts, answer: ta.value, rubric, fileParts: mode === 'b' ? FILES.parts : null, withSis: true });
+          r.at = new Date().toLocaleString('ru-RU');
+          set('sis:res:' + mode + ':' + q.id, r); out.innerHTML = GEM.gradeHtml(r, md); st.textContent = '';
+        } catch (err) { st.textContent = 'Ошибка: ' + err.message; }
+        btn.disabled = false;
+      };
+    });
+  }
+
+  const GEN_SCHEMA = { type: 'object', properties: { answers: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, answer: { type: 'string' } }, required: ['id', 'answer'] } } }, required: ['answers'] };
+  async function generateAll() {
+    const prog = $app.querySelector('#prog'), btn = $app.querySelector('#genAll');
+    if (!FILES) { prog.textContent = 'Сначала выбери файлы проекта.'; return; }
+    btn.disabled = true;
+    const sys = GEM.EXAMINER + `\nNow you are NOT grading: you write full-mark model answers for the student's own SIS4 project, using ONLY facts and numbers from the attached files (report, workbook, dataset, dashboard). Never invent numbers; if something is not in the files, say what the student should check. Use (a)/(b) labels when the question has parts and show formulas with the student's numbers.\n` + GEM.ANSWER_RULES + `\nReturn JSON {answers:[{id, answer}]} with one answer per question id.`;
+    let done = 0, left = PARTS.length, errs = [];
+    prog.textContent = `Пишу ответы на все 6 Part сразу… 0 готово`;
+    await Promise.all(PARTS.map(async p => {
+      const list = p.qs.map(q => `${q.id} [${q.pts} points]: ${q.q}`).join('\n');
+      try {
+        const r = await GEM.ask({ parts: [GEM.course(true), { text: 'STUDENT PROJECT FILES:' }, ...FILES.parts, { text: 'ASSIGNMENT:\n' + TASK + '\n\nWrite model answers for these questions:\n' + list }], system: sys, schema: GEN_SCHEMA, maxTokens: 12000 });
+        (r.data.answers || []).forEach(a => { if (ALLQ[a.id]) { set('sis:gen:' + a.id, a.answer); done++; const box = $app.querySelector(`[data-q="${a.id}"] [data-gen]`); if (box) box.innerHTML = `<div class="gen">${md(a.answer)}</div>`; } });
+      } catch (e) { errs.push(`Part ${p.n}: ${e.message}`); }
+      left--; prog.textContent = `Осталось Part: ${left} · готово ответов: ${done}`;
+    }));
+    if (errs.length) { prog.textContent = `Готово ${done} ответов. Ошибка: ${errs.join('; ')}. Нажми ещё раз.`; btn.disabled = false; return; }
+    prog.textContent = `Готово: ${done} ответов (${GEM.model()})`; btn.disabled = false;
+  }
+
+  IDB.get('files').then(f => { if (f && f.parts) FILES = f; render(); }).catch(render);
+})();
+</script>
+</body>
+</html>

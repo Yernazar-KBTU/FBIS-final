@@ -370,8 +370,7 @@
     const groups = [['info', 'Q3 — Information sharing и supply chain'], ['hidden', 'Q4 — Hidden quality: adverse selection, signaling, screening'], ['other', 'Другие опены по лекциям']];
     let html = `<h1>Open questions</h1><p class="muted">Пиши ответ на английском полными предложениями. Gemini проверяет как экзаменатор: балл, чего не хватает, образцовый ответ. Отзыв — на русском. Ответы и оценки сохраняются в этом браузере.</p>${window.GEM ? GEM.settingsHtml() : ''}
       <h2>Q1–Q2: мой проект (SIS4)</h2>` +
-      (LOCAL ? `<div class="grid"><a class="card" href="sis4open.html"><div class="t">Мой проект — ответы и проверка</div><div class="s">Загрузи файлы SIS4: Gemini напишет ответы на все вопросы Part 1–6 или проверит твои</div></a></div>`
-             : `<p class="muted">Личный раздел — открывается только на твоём компьютере.</p>`) +
+      `<div class="grid"><a class="card" href="sis4open.html"><div class="t">Мой проект — ответы и проверка</div><div class="s">Загрузи файлы SIS4: Gemini напишет ответы на все вопросы Part 1–6 или проверит твои</div></a></div>` +
       `<h2>Q3–Q4 и все возможные опены (${all.length})</h2>`;
     groups.forEach(([k, t]) => { const qs = all.filter(o => o.kind === k); html += `<h3>${t} (${qs.length})</h3>` + qs.map(openCard).join(''); });
     $app.innerHTML = html;

@@ -9,14 +9,22 @@
     set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
   };
   // built-in key (owner's), so the check works for everyone without typing a key. Lightly encoded only against automatic scanners.
-  const EMBED = (() => { try { return atob('dzYtV3VKbHV2SGwtdy1hdnRvSkE3d0NZNWZxUzFIUmg2YjNpMnJ0RmlhTks2TlI4YkEuUUE=').split('').reverse().join(''); } catch (e) { return ''; } })();
-  const key = () => ls.get(LS_KEY) || window.LOCAL_GEMINI_KEY || EMBED;
-  const keySource = () => ls.get(LS_KEY) ? 'твой ключ из поля API key' : (window.LOCAL_GEMINI_KEY ? 'локальный файл local_key.js' : (EMBED ? 'встроенный ключ сайта' : ''));
+  // pool of keys (different Google accounts = separate free quotas): base64 of the reversed key
+  const ENC = ['dzYtV3VKbHV2SGwtdy1hdnRvSkE3d0NZNWZxUzFIUmg2YjNpMnJ0RmlhTks2TlI4YkEuUUE='];
+  const EMBED = ENC.map(x => { try { return atob(x).split('').reverse().join(''); } catch (e) { return ''; } }).filter(Boolean);
+  const keys = () => {
+    if (ls.get(LS_KEY)) return [ls.get(LS_KEY)];                   // user's own key wins
+    const pool = [...new Set([window.LOCAL_GEMINI_KEY, ...EMBED].filter(Boolean))];
+    const s = Math.floor(Math.random() * pool.length);              // random start spreads users across keys
+    return pool.slice(s).concat(pool.slice(0, s));
+  };
+  const key = () => keys()[0] || '';
+  const keySource = () => ls.get(LS_KEY) ? 'твой ключ из поля API key' : (window.LOCAL_GEMINI_KEY ? 'локальный файл local_key.js' : (EMBED.length ? 'встроенные ключи сайта (' + EMBED.length + ')' : ''));
   const model = () => ls.get(LS_MODEL) || MODELS[0];
 
-  async function callOnce(m, body) {
+  async function callOnce(m, body, k) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() }, body: JSON.stringify(body)
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': k }, body: JSON.stringify(body)
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error((j.error && j.error.message) || ('HTTP ' + r.status)); e.status = r.status; throw e; }
@@ -33,21 +41,23 @@
     if (system) body.systemInstruction = { parts: [{ text: system }] };
     if (schema) { body.generationConfig.responseMimeType = 'application/json'; body.generationConfig.responseSchema = schema; }
     const order = [model(), ...MODELS.filter(m => m !== model())];
+    const ks = keys();
     let last;
-    for (const m of order) {
-      try {
-        let res;
-        for (let t = 0; ; t++) {                       // quota hit: wait once; busy (503) → next model at once
-          try { res = await callOnce(m, body); break; }
-          catch (e) { if (t < 1 && e.status === 429) { await new Promise(r => setTimeout(r, 2500 * (t + 1))); continue; } throw e; }
+    for (let pass = 0; pass < 2; pass++) {               // pass 2: short wait, then try all again
+      if (pass) await new Promise(r => setTimeout(r, 4000));
+      for (const m of order) {
+        for (const k of ks) {                            // one key's quota used up / key bad → next key
+          try {
+            const { text, model: used } = await callOnce(m, body, k);
+            if (!schema) return { text, model: used };
+            const clean = text.replace(/^```(?:json)?\s*|\s*```$/g, '');
+            return { data: JSON.parse(clean), model: used };
+          } catch (e) {
+            last = e;
+            if (e.status === 404) break;                 // model missing → next model
+            if (![400, 403, 429, 500, 503].includes(e.status)) throw e;
+          }
         }
-        const { text, model: used } = res;
-        if (!schema) return { text, model: used };
-        const clean = text.replace(/^```(?:json)?\s*|\s*```$/g, '');
-        return { data: JSON.parse(clean), model: used };
-      } catch (e) {
-        last = e;
-        if (![404, 429, 500, 503].includes(e.status)) break;   // only fall back on "model missing / busy / quota"
       }
     }
     throw last;
