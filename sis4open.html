@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SIS4 Open — Q1–Q2 с Gemini</title>
-<link rel="stylesheet" href="style.css?v=12161954">
+<link rel="stylesheet" href="style.css?v=12162019">
 <link rel="stylesheet" href="theme.css?v=12161954">
 <style>
 .modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
@@ -31,7 +31,7 @@
 <script src="data/lectures.js?v=12161954"></script>
 <script src="data/bank_open.js?v=12161954"></script>
 <script src="local_key.js?v=12161954"></script>
-<script src="gemini.js?v=12162011"></script>
+<script src="gemini.js?v=12162019"></script>
 <script>
 (function () {
   const $app = document.getElementById('app');
@@ -106,7 +106,7 @@ Part 6 Recommendation and limitations (2 pts): evaluate low-price, differentiati
       h += `<div class="part"><h2>${esc(p.t)}</h2>`;
       p.qs.forEach(q => {
         h += `<div class="card" style="margin:10px 0" data-q="${q.id}"><div class="muted small">${q.id} · ${q.pts} pts</div><p class="gq-q">${esc(q.q)}</p>`;
-        if (mode === 'a') { const g = get('sis:gen:' + q.id, null); h += `<div data-gen>${g ? `<div class="gen">${md(g)}</div>` : ''}</div>`; }
+        if (mode === 'a') { const g = get('sis:gen:' + q.id, null); h += `<div data-gen>${g ? `<div class="gen">${GEM.answerBlock(g)}</div>` : ''}</div>`; }
         else {
           const r = get('sis:res:' + mode + ':' + q.id, null);
           h += `<textarea rows="7" placeholder="Answer in English, full sentences, with your real numbers…">${esc(get('sis:ans:' + q.id, ''))}</textarea>
@@ -159,19 +159,19 @@ Part 6 Recommendation and limitations (2 pts): evaluate low-price, differentiati
     });
   }
 
-  const GEN_SCHEMA = { type: 'object', properties: { answers: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, answer: { type: 'string' } }, required: ['id', 'answer'] } } }, required: ['answers'] };
+  const GEN_SCHEMA = { type: 'object', properties: { answers: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, terms: { type: 'array', items: { type: 'string' }, description: 'exact lecture terms (POWER TERMS) this answer will use, chosen before writing' }, answer: { type: 'string', description: 'uses every term from terms; key points in ==…==; each part on its own line (a) …' } }, required: ['id', 'terms', 'answer'], propertyOrdering: ['id', 'terms', 'answer'] } } }, required: ['answers'] };
   async function generateAll() {
     const prog = $app.querySelector('#prog'), btn = $app.querySelector('#genAll');
     if (!FILES) { prog.textContent = 'Сначала выбери файлы проекта.'; return; }
     btn.disabled = true;
-    const sys = GEM.EXAMINER + `\nNow you are NOT grading: you write full-mark model answers for the student's own SIS4 project, using ONLY facts and numbers from the attached files (report, workbook, dataset, dashboard). Never invent numbers; if something is not in the files, say what the student should check. Use (a)/(b) labels when the question has parts and show formulas with the student's numbers.\n` + GEM.ANSWER_RULES + `\nReturn JSON {answers:[{id, answer}]} with one answer per question id.`;
+    const sys = GEM.EXAMINER + `\nNow you are NOT grading: you write full-mark model answers for the student's own SIS4 project, using ONLY facts and numbers from the attached files (report, workbook, dataset, dashboard). Never invent numbers; if something is not in the files, say what the student should check. Use (a)/(b) labels when the question has parts and show formulas with the student's numbers.\n` + GEM.ANSWER_RULES + `\nReturn JSON {answers:[{id, terms, answer}]} with one answer per question id: first pick the lecture terms, then write the answer using all of them.`;
     let done = 0, left = PARTS.length, errs = [];
     prog.textContent = `Пишу ответы на все 6 Part сразу… 0 готово`;
     await Promise.all(PARTS.map(async p => {
       const list = p.qs.map(q => `${q.id} [${q.pts} points]: ${q.q}`).join('\n');
       try {
         const r = await GEM.ask({ parts: [GEM.course(true), { text: 'STUDENT PROJECT FILES:' }, ...FILES.parts, { text: 'ASSIGNMENT:\n' + TASK + '\n\nWrite model answers for these questions:\n' + list }], system: sys, schema: GEN_SCHEMA, maxTokens: 12000 });
-        (r.data.answers || []).forEach(a => { if (ALLQ[a.id]) { set('sis:gen:' + a.id, a.answer); done++; const box = $app.querySelector(`[data-q="${a.id}"] [data-gen]`); if (box) box.innerHTML = `<div class="gen">${md(a.answer)}</div>`; } });
+        (r.data.answers || []).forEach(a => { if (ALLQ[a.id]) { set('sis:gen:' + a.id, a.answer); done++; const box = $app.querySelector(`[data-q="${a.id}"] [data-gen]`); if (box) box.innerHTML = `<div class="gen">${GEM.answerBlock(a.answer)}</div>`; } });
       } catch (e) { errs.push(`Part ${p.n}: ${e.message}`); }
       left--; prog.textContent = `Осталось Part: ${left} · готово ответов: ${done}`;
     }));

@@ -211,14 +211,28 @@
     if (!courseCache) courseCache = (window.LECTURES || []).filter(L => /^lecture/.test(L.id)).map(L => stripRu(L.md)).join('\n\n----------\n\n');
     let t = 'COURSE KNOWLEDGE (FBIS lecture notes, use these terms, definitions, company examples and numbers):\n\n' + courseCache;
     if (withSis) { const S = (window.LECTURES || []).find(L => L.id === 'sis4'); if (S) t += '\n\n----------\nSIS4 PROJECT NOTES:\n' + stripRu(S.md); }
+    t += '\n\n----------\nPOWER TERMS (exact lecture wording, bold in the notes — the examiner looks for these words):\n' + powerTerms();
     return { text: t };
+  }
+  let termsCache = null;
+  function powerTerms() {   // all **bold** phrases of every lecture, grouped by lecture
+    if (!termsCache) termsCache = (window.LECTURES || []).filter(L => /^lecture/.test(L.id)).map(L => {
+      const md = stripRu(L.md), title = (md.match(/^#\s+(.+)$/m) || [, L.id])[1];
+      const t = [...new Set([...md.matchAll(/\*\*([^*\n]{3,70})\*\*/g)].map(m => m[1].trim().replace(/[:.,]$/, '')))];
+      return '- ' + title + ': ' + t.join('; ');
+    }).join('\n');
+    return termsCache;
   }
   const ANSWER_RULES = `Rules for every model answer:
 - Base the answer on the course lectures: use the exact lecture terms and definitions (for example bullwhip effect, information sharing, adverse selection, signaling, screening, contribution margin, break-even), and company examples and numbers from the lectures and from the student's project files.
 - Language: simple, clear English at B1 level: short sentences (at most about 15 words each), common words, no long linked clauses — but the lecture terms are required.
 - Structure for EACH part (a), (b)…: 1) direct answer to the question; 2) the lecture term and what it means; 3) an example or numbers (company from the lecture or the student's project); 4) a last sentence that starts with "So,". Every part must end with its own "So," sentence.
 - Style example (copy this sentence length): "The firm loses its best sellers. This is adverse selection: buyers cannot see quality, so they pay only an average price. Good sellers earn too little and leave. So, quality on the market goes down."
-- Length by points: a [2]-point part ≈ 3 sentences, a [4]-point question ≈ 5–6 sentences, a [6]-point question ≈ 8–9 sentences.`;
+- Length by points: a [2]-point part ≈ 3 sentences, a [4]-point question ≈ 5–6 sentences, a [6]-point question ≈ 8–9 sentences.
+- Power words: before writing, choose the exact lecture terms from POWER TERMS that fit this question (at least 2 terms per 2 points) and use EVERY chosen term in the answer, in the lecture's exact wording, with its lecture definition. Never use a vague word ("good", "helps", "things", "better") where a lecture term exists. Name the lecture model or framework when there is one (e.g. "Porter's competitive forces model", "value chain").
+- Precise mechanism: say WHY/HOW with cause → effect ("because…, so…"), and give real numbers or a formula when the question allows it.
+- Highlighting: wrap the key points in ==double equals== — every lecture term, each key number, and the main point of the "So," sentence. Highlight short phrases (1–6 words), never whole sentences; about 3–6 highlights per part.
+- Layout: put each part on its own line starting with its label, e.g. "(a) …", then "(b) …".`;
 
   // ---------- grading ----------
   const GRADE_SCHEMA = {
@@ -230,9 +244,11 @@
       missing: { type: 'array', items: { type: 'string' }, description: 'Russian: what is missing or wrong (numbers, formula, conclusion, terms)' },
       language: { type: 'string', description: 'Russian: comment on English and full sentences' },
       missed_terms: { type: 'array', items: { type: 'string' }, description: 'English lecture terms the student did not use but should have' },
-      model_answer: { type: 'string', description: 'English model answer, full sentences, markdown, (a)/(b) parts' }
+      terms_plan: { type: 'array', items: { type: 'string' }, description: 'exact lecture terms (from POWER TERMS) the model answer will use — chosen before writing it' },
+      model_answer: { type: 'string', description: 'English model answer: each part on its own line "(a) …", uses every terms_plan term, key points wrapped in ==…==' }
     },
-    required: ['score', 'max', 'verdict', 'good', 'missing', 'model_answer']
+    required: ['score', 'max', 'verdict', 'good', 'missing', 'terms_plan', 'model_answer'],
+    propertyOrdering: ['score', 'max', 'verdict', 'good', 'missing', 'language', 'missed_terms', 'terms_plan', 'model_answer']
   };
   const EXAMINER = `You are a strict examiner for the KBTU course "Fundamentals of Business for Information Systems" (FBIS) final exam, Part B (open questions).
 Grade exactly like the exam: points per sub-question as written in brackets, half points allowed, never give points for vague or off-topic text.
@@ -263,9 +279,41 @@ In missed_terms list the exact lecture terms the student should have used but di
       ${d.missing && d.missing.length ? `<p class="muted">Чего не хватает:</p><ul>${li(d.missing)}</ul>` : ''}
       ${d.missed_terms && d.missed_terms.length ? `<p class="muted">Пропущенные термины из лекций: ${d.missed_terms.map(t => `<span class="pill bad">${escH(t)}</span>`).join(' ')}</p>` : ''}
       ${d.language ? `<p class="muted">Язык: ${escH(d.language)}</p>` : ''}
-      <details><summary>Образцовый ответ (EN)</summary>${md ? md(d.model_answer || '') : '<pre>' + escH(d.model_answer || '') + '</pre>'}</details>
+      <details open><summary>Образцовый ответ</summary>${answerBlock(d.model_answer || '')}</details>
       ${r.model ? `<p class="muted small">${escH(r.model)}${r.at ? ' · ' + escH(r.at) : ''}</p>` : ''}</div>`;
   }
 
-  window.GEM = { MODELS, key, model, ask, filesToParts, settingsHtml, bindSettings, grade, gradeHtml, EXAMINER, ANSWER_RULES, course };
+  // ---------- model answer view: ==yellow== highlights, **bold**, (a)/(b) lines, RU translation ----------
+  function fmt(s) {
+    const h = escH(s || '').replace(/==([^=\n]+?)==/g, '<mark>$1</mark>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+      .replace(/\s+(?=\((?:[a-f]|[ivx]{1,4})\)\s)/g, (m, off, all) => /[.!?:]$/.test(all.slice(0, off).trim()) ? '\n' : m);   // new line before (b) after a sentence end
+    return '<div class="md gem-md">' + h.split(/\n+/).filter(p => p.trim()).map(p => '<p>' + p.replace(/^\s*-\s+/, '• ').replace(/^\s*(\((?:[a-f]|[ivx]{1,4})\))/, '<b>$1</b>') + '</p>').join('') + '</div>';
+  }
+  function answerBlock(text) {
+    return `<div class="gem-ans" data-src="${escH(text)}"><div class="gem-en">${fmt(text)}</div><div class="gem-ru" hidden></div>
+      <button class="btn gem-tr" type="button">🇷🇺 Перевод на русский</button></div>`;
+  }
+  async function translate(text) {
+    const id = 'fbis:ru:' + await sha(text), c = ls.get(id);
+    if (c) return c;
+    const r = await ask({ parts: [{ text }], temperature: 0.1, maxTokens: 4000,
+      system: 'Translate this FBIS exam answer into simple, natural Russian for a student. Keep the same lines and the (a)/(b) labels. Keep every ==highlight== mark around the same idea. For each lecture term write the Russian term and the English term in brackets once, e.g. ==асимметрия информации (information asymmetry)==. Keep all numbers and formulas. Output only the translation.' });
+    ls.set(id, r.text);
+    return r.text;
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('.gem-tr');
+    if (!b) return;
+    const box = b.closest('.gem-ans'), en = box.querySelector('.gem-en'), ru = box.querySelector('.gem-ru');
+    if (!ru.hidden) { ru.hidden = true; en.hidden = false; b.textContent = '🇷🇺 Перевод на русский'; return; }
+    if (!ru.innerHTML) {
+      b.disabled = true; b.textContent = 'Перевожу…';
+      try { ru.innerHTML = fmt(await translate(box.dataset.src)); }
+      catch (err) { b.disabled = false; b.textContent = '🇷🇺 Ошибка перевода — нажми ещё раз'; return; }
+      b.disabled = false;
+    }
+    ru.hidden = false; en.hidden = true; b.textContent = '🇬🇧 Показать на английском';
+  });
+
+  window.GEM = { MODELS, key, model, ask, filesToParts, settingsHtml, bindSettings, grade, gradeHtml, EXAMINER, ANSWER_RULES, course, fmt, answerBlock, translate };
 })();
