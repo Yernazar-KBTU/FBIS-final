@@ -12,10 +12,11 @@
   // pool of keys (different Google accounts = separate free quotas): base64 of the reversed key
   const ENC = ['UVA2WHY0RGx2LS10cGNYWFVUYkVyMnVndkZOd2JtSVBoMXBrQ211OTloQ0w2TlI4YkEuUUE=', 'Z1NCcjVpeHFPbFhwYmppdkFubFBkODQzOXV5RnJielZIYWxXSzF4dEdzY0o2TlI4YkEuUUE=', 'd0ItM2stOUszcTYyelpxYi1IS0wzVVdLakhkbDBVMDZYaFVHZU1CeWpBWUk2TlI4YkEuUUE=', 'dzYtV3VKbHV2SGwtdy1hdnRvSkE3d0NZNWZxUzFIUmg2YjNpMnJ0RmlhTks2TlI4YkEuUUE=', 'QTQyR085RnFYaklvT0VDVDk3WmtBZS1lNHZUZlhEbXF2RWdabFUzS21tTkw2TlI4YkEuUUE=', 'ZzZpQ2MtYWt1QWltLXJBeUhpRkdBYjFCbGtKb21paFBZLVpDQk1jUU9DUEw2TlI4YkEuUUE=', 'd2dwclgwWGQ3UzFjTEFQcHF1V0lWUHhJd2NDdG1lVGZTcHVXYWZhNGgwWUw2TlI4YkEuUUE='];
   const EMBED = ENC.map(x => { try { return atob(x).split('').reverse().join(''); } catch (e) { return ''; } }).filter(Boolean);
+  const START = Math.floor(Math.random() * 1000);   // same key for all requests of this page → one file upload serves all
   const keys = () => {
     if (ls.get(LS_KEY)) return [ls.get(LS_KEY)];                   // user's own key wins
     const pool = [...new Set([window.LOCAL_GEMINI_KEY, ...EMBED].filter(Boolean))];
-    const s = Math.floor(Math.random() * pool.length);              // random start spreads users across keys
+    const s = START % (pool.length || 1);                          // random start per page spreads users across keys
     return pool.slice(s).concat(pool.slice(0, s));
   };
   const key = () => keys()[0] || '';
@@ -34,7 +35,62 @@
     return MODELS.slice().sort((a, b) => score(a) - score(b));
   }
 
+  // ---------- big files: upload once to Gemini Files API, then send only a link (much less upload) ----------
+  const FKEY = 'fbis:gem_files', BIG = 300000;   // base64 chars (~220 KB)
+  const fmem = new Map();
+  const fcache = () => { try { return JSON.parse(localStorage.getItem(FKEY)) || {}; } catch (e) { return {}; } };
+  async function sha(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join(''); }
+  async function uploadFile(k, mime, data) {
+    const id = (await sha(k)).slice(0, 8) + ':' + await sha(data);
+    const c = fcache();
+    if (c[id] && c[id].exp > Date.now()) return c[id].uri;
+    if (fmem.has(id)) return fmem.get(id);
+    const p = (async () => {
+      const bin = atob(data), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const bnd = 'fbis' + Math.random().toString(16).slice(2);
+      const blob = new Blob([`--${bnd}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ file: { display_name: 'fbis-' + id.slice(-8) } })}\r\n--${bnd}\r\nContent-Type: ${mime}\r\n\r\n`, u8, `\r\n--${bnd}--\r\n`]);
+      const r = await fetch('https://generativelanguage.googleapis.com/upload/v1beta/files?uploadType=multipart', {
+        method: 'POST', headers: { 'x-goog-api-key': k, 'Content-Type': 'multipart/related; boundary=' + bnd }, body: blob });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.file || !j.file.uri) throw new Error('upload ' + r.status);
+      let f = j.file;
+      for (let t = 0; f.state === 'PROCESSING' && t < 30; t++) {      // wait until Gemini has read the file
+        await new Promise(r => setTimeout(r, 1000));
+        f = await (await fetch('https://generativelanguage.googleapis.com/v1beta/' + f.name, { headers: { 'x-goog-api-key': k } })).json();
+      }
+      if (f.state === 'FAILED') throw new Error('file failed');
+      const cc = fcache(); cc[id] = { uri: f.uri, exp: Date.now() + 40 * 3600e3 };   // files live 48 h
+      for (const x in cc) if (cc[x].exp < Date.now()) delete cc[x];
+      try { localStorage.setItem(FKEY, JSON.stringify(cc)); } catch (e) {}
+      return f.uri;
+    })();
+    fmem.set(id, p);
+    p.catch(() => fmem.delete(id));
+    return p;
+  }
+  async function linkParts(k, parts) {   // replace big inline files by file links; on any upload problem keep inline
+    return Promise.all(parts.map(async p => {
+      const d = p.inline_data;
+      if (!d || d.data.length < BIG) return p;
+      try { return { file_data: { mime_type: d.mime_type, file_uri: await uploadFile(k, d.mime_type, d.data) } }; } catch (e) { return p; }
+    }));
+  }
+  const dropLinks = () => { fmem.clear(); try { localStorage.removeItem(FKEY); } catch (e) {} };
+
   async function callOnce(m, body, k) {
+    const inline = body.contents[0].parts;
+    if (inline.some(p => p.inline_data && p.inline_data.data.length >= BIG)) {
+      const linked = await linkParts(k, inline);
+      if (linked.some(p => p.file_data)) {
+        try { return await callRaw(m, Object.assign({}, body, { contents: [{ role: 'user', parts: linked }] }), k); }
+        catch (e) { if (![400, 403, 404].includes(e.status)) throw e; dropLinks(); }   // link expired / not allowed → send inline
+      }
+    }
+    return callRaw(m, body, k);
+  }
+
+  async function callRaw(m, body, k) {
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 150000);   // hung request → next model
     let r;
     try {
