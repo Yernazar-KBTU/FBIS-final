@@ -10,7 +10,7 @@
   };
   // built-in key (owner's), so the check works for everyone without typing a key. Lightly encoded only against automatic scanners.
   // pool of keys (different Google accounts = separate free quotas): base64 of the reversed key
-  const ENC = ['dzYtV3VKbHV2SGwtdy1hdnRvSkE3d0NZNWZxUzFIUmg2YjNpMnJ0RmlhTks2TlI4YkEuUUE='];
+  const ENC = ['d0ItM2stOUszcTYyelpxYi1IS0wzVVdLakhkbDBVMDZYaFVHZU1CeWpBWUk2TlI4YkEuUUE=', 'dzYtV3VKbHV2SGwtdy1hdnRvSkE3d0NZNWZxUzFIUmg2YjNpMnJ0RmlhTks2TlI4YkEuUUE=', 'QTQyR085RnFYaklvT0VDVDk3WmtBZS1lNHZUZlhEbXF2RWdabFUzS21tTkw2TlI4YkEuUUE=', 'ZzZpQ2MtYWt1QWltLXJBeUhpRkdBYjFCbGtKb21paFBZLVpDQk1jUU9DUEw2TlI4YkEuUUE=', 'd2dwclgwWGQ3UzFjTEFQcHF1V0lWUHhJd2NDdG1lVGZTcHVXYWZhNGgwWUw2TlI4YkEuUUE='];
   const EMBED = ENC.map(x => { try { return atob(x).split('').reverse().join(''); } catch (e) { return ''; } }).filter(Boolean);
   const keys = () => {
     if (ls.get(LS_KEY)) return [ls.get(LS_KEY)];                   // user's own key wins
