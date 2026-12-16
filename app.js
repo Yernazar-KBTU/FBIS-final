@@ -1,7 +1,7 @@
 /* FBIS study site — no build step, works from file:// */
 (function () {
   const $app = document.getElementById('app');
-  const LET = 'ABCDE';
+  const LET = 'ABCDEF';
   const store = {
     get(k, d) { try { const v = localStorage.getItem('fbis:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('fbis:' + k, JSON.stringify(v)); } catch (e) {} }
@@ -86,6 +86,8 @@
     { id: 'v1', title: 'Вариант 1', sub: 'Та же структура, новые вопросы', mcq: pick('a'), open: ['S1', 'S5', 'I1', 'H1'] },
     { id: 'v2', title: 'Вариант 2', sub: 'Та же структура, новые вопросы', mcq: pick('b'), open: ['S2', 'S6', 'I2', 'H2'] },
     { id: 'v3', title: 'Вариант 3', sub: 'Та же структура, новые вопросы', mcq: pick('c'), open: ['S3', 'S7', 'I3', 'H3'] },
+    { id: 'midend', title: 'Мидка и ендка', sub: `${(window.MIDEND || []).length} настоящих вопросов с мидтерма и эндтерма, без повторов.`, mcq: window.MIDEND || [], open: [], big: true },
+    { id: 'all', title: 'Все возможные тесты', sub: `Все ${MCQ.length} тестов банка по всем лекциям, по порядку лекций (только Part A).`, mcq: MCQ.map((q, i) => [q, i]).sort((x, y) => { const o = l => { const k = [1, 2, 3, 4, 5, 9, 10, 11, 12].indexOf(l); return k < 0 ? 99 : k; }; return o(x[0].lec) - o(y[0].lec) || x[1] - y[1]; }).map(x => x[0].id), open: [], big: true },
     { id: 'full', title: 'Полный вариант — ВСЁ', sub: `Все ${MCQ.length} тестов + все ${OPEN.length} open. Ничего не остаётся.`, mcq: MCQ.map(q => q.id), open: OPEN.map(q => q.id), big: true }
   ];
 
@@ -100,7 +102,8 @@
       <div class="grid">
         <a class="card" href="#/lectures"><div class="k">1</div><div class="t">Шпаргалки</div><div class="s">${LECTURES.length} конспектов: кратко, но всё из лекций</div></a>
         <a class="card" href="#/videos"><div class="k">2</div><div class="t">Видео</div><div class="s">${VIDEOS.filter(v => v.file).length} из ${VIDEOS.length} готово</div></a>
-        <a class="card" href="#/tests"><div class="k">3</div><div class="t">Тесты</div><div class="s">0 вариант, варианты 1–3, полный вариант${wrong ? `, ошибки: ${wrong}` : ''}</div></a>
+        <a class="card" href="#/tests"><div class="k">3</div><div class="t">Тесты</div><div class="s">0 вариант и все возможные тесты</div></a>
+        <a class="card" href="#/open"><div class="k">4</div><div class="t">Open questions</div><div class="s">Пишешь ответ — Gemini проверяет как на экзамене</div></a>
       </div>`;
   }
 
@@ -140,7 +143,7 @@
     $app.innerHTML = `<h1>Видео-уроки</h1><p class="muted">Мультик-уроки по лекциям. После урока — квиз: видео само встаёт на паузу на каждом вопросе, нажми ответ прямо на видео. Ошибки попадают в «Мои ошибки» во вкладке Тесты.</p>
       ${VIDEOS.length ? '' : '<div class="empty">Видео пока нет</div>'}
       ${VIDEOS.map(v => `<div class="card" style="margin:14px 0"><div class="bar" style="margin:0 0 8px;justify-content:space-between"><div class="t">${esc(v.title)}</div>
-        <span class="pill ${v.file ? (v.approved ? 'ok' : '') : 'wait'}">${v.file ? (v.approved ? 'готово ✓' : 'ждёт твоей проверки') : (st[v.status] || v.status)}</span></div>
+        ${v.file ? '' : `<span class="pill wait">${st[v.status] || v.status}</span>`}</div>
         ${!v.file ? `<div class="empty">Видео пока нет</div>` : v.quiz ? quizHtml(v) : `<video controls preload="metadata" src="${esc(v.file)}"></video>`}</div>`).join('')}`;
     VIDEOS.forEach(v => { if (v.file && v.quiz) quizPlayer(v, document.getElementById('qv-' + v.id)); });
   }
@@ -248,11 +251,10 @@
     const wrong = store.get('wrong', {});
     const lecs = Object.keys(LEC_NAMES).filter(k => MCQ.some(q => String(q.lec) === k));
     $app.innerHTML = `<h1>Тесты</h1><p class="muted">Режим «Учёба» — ответ сразу. Режим «Экзамен» — ответы после проверки. Прогресс сохраняется в браузере.</p>
-      <h2>Варианты</h2><div class="grid">${VARIANTS.map(v => {
+      <div class="grid">${VARIANTS.filter(v => ['zero', 'midend', 'all'].includes(v.id)).map(v => {
         const res = store.get('res:' + v.id, null);
-        return `<a class="card" href="#/test/${v.id}"><div class="t">${v.title}</div><div class="s">${v.sub}</div>${res ? `<div class="s"><span class="pill">${res.ok}/${res.total}</span></div>` : ''}</a>`; }).join('')}
-        <a class="card" href="#/mistakes"><div class="t">Мои ошибки</div><div class="s">${Object.keys(wrong).length} вопросов, где ты ошибся</div></a></div>
-      <h2>По лекциям</h2><div class="grid">${lecs.map(k => `<a class="card" href="#/practice/${k}"><div class="t">${LEC_NAMES[k]}</div><div class="s">${MCQ.filter(q => String(q.lec) === k).length} тестов, ${OPEN.filter(q => String(q.lec) === k).length} open</div></a>`).join('')}</div>`;
+        return `<a class="card" href="#/test/${v.id}"><div class="t">${v.title}</div><div class="s">${v.sub}</div>${res ? `<div class="s"><span class="pill">${res.ok}/${res.total}</span></div>` : ''}</a>`; }).join('')}</div>
+      <h2>По лекциям</h2><div class="grid">${lecs.filter(k => k !== 'sis4').map(k => { const res = store.get('res:lec' + k, null); return `<a class="card" href="#/practice/${k}"><div class="t">${LEC_NAMES[k]}</div><div class="s">${MCQ.filter(q => String(q.lec) === k).length} тестов</div>${res ? `<div class="s"><span class="pill">${res.ok}/${res.total}</span></div>` : ''}</a>`; }).join('')}</div>`;
   }
 
   function quiz(key, title, sub, mcqIds, openIds) {
@@ -340,6 +342,60 @@
   document.querySelectorAll('#lang button').forEach(b => b.onclick = () => { store.set('lang', b.dataset.l); paintLang(); if (/^#\/videos/.test(location.hash)) return; const y = window.scrollY; route(true); window.scrollTo(0, y); });
   paintLang();
 
+  // ---------- Open questions (Gemini check) ----------
+  const LOCAL = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  function lecText(lec) {
+    const id = lec === 'sis4' ? 'sis4' : 'lecture' + String(lec).padStart(2, '0');
+    const L = (window.LECTURES || []).find(x => x.id === id);
+    return L ? L.md : '';
+  }
+  function openList() {
+    const bank = OPEN.filter(o => o.kind !== 'sisP' && o.kind !== 'sisN')
+      .map(o => ({ id: o.id, lec: o.lec, kind: o.kind, pts: o.pts, q: o.q, keys: (o.a || '') + (o.tip ? '\nGrading hint: ' + o.tip : '') }));
+    return bank.concat((window.OPEN_EXTRA || []).map(o => Object.assign({}, o)));
+  }
+  function openCard(o) {
+    const txt = store.get('gopen:' + o.id, ''), res = store.get('gres:' + o.id, null);
+    const short = o.q.length > 150 ? o.q.slice(0, 150) + '…' : o.q;
+    return `<details class="gq" data-gq="${o.id}"${txt || res ? ' open' : ''}>
+      <summary><span class="pill">${esc(o.id)}</span> <span class="muted">${esc(LEC_NAMES[o.lec] || '')} · ${o.pts} pts${res ? ' · ✔ ' + res.data.score + '/' + res.data.max : ''}</span><br>${esc(short)}</summary>
+      <div class="gq-body"><p class="gq-q">${esc(o.q)}</p>
+      <textarea rows="8" placeholder="Answer in English, in full sentences. (a) … (b) …">${esc(txt)}</textarea>
+      <p><button class="btn primary" data-act="grade">Проверить (Gemini)</button> <span class="muted" data-st></span></p>
+      <div data-res>${res ? GEM.gradeHtml(res, md) : ''}</div></div></details>`;
+  }
+  function openPage() {
+    setTab('open');
+    const all = openList();
+    const groups = [['info', 'Q3 — Information sharing и supply chain'], ['hidden', 'Q4 — Hidden quality: adverse selection, signaling, screening'], ['other', 'Другие опены по лекциям']];
+    let html = `<h1>Open questions</h1><p class="muted">Пиши ответ на английском полными предложениями. Gemini проверяет как экзаменатор: балл, чего не хватает, образцовый ответ. Отзыв — на русском. Ответы и оценки сохраняются в этом браузере.</p>${window.GEM ? GEM.settingsHtml() : ''}
+      <h2>Q1–Q2: мой проект (SIS4)</h2>` +
+      (LOCAL ? `<div class="grid"><a class="card" href="sis4open.html"><div class="t">Мой проект — ответы и проверка</div><div class="s">Загрузи файлы SIS4: Gemini напишет ответы на все вопросы Part 1–6 или проверит твои</div></a></div>`
+             : `<p class="muted">Личный раздел — открывается только на твоём компьютере.</p>`) +
+      `<h2>Q3–Q4 и все возможные опены (${all.length})</h2>`;
+    groups.forEach(([k, t]) => { const qs = all.filter(o => o.kind === k); html += `<h3>${t} (${qs.length})</h3>` + qs.map(openCard).join(''); });
+    $app.innerHTML = html;
+    if (!window.GEM) return;
+    GEM.bindSettings($app, () => { const y = window.scrollY; route(true); window.scrollTo(0, y); });
+    const byGid = {}; all.forEach(o => byGid[o.id] = o);
+    $app.querySelectorAll('[data-gq]').forEach(card => {
+      const o = byGid[card.dataset.gq], ta = card.querySelector('textarea'), st = card.querySelector('[data-st]'), out = card.querySelector('[data-res]');
+      ta.oninput = () => store.set('gopen:' + o.id, ta.value);
+      card.querySelector('[data-act=grade]').onclick = async e => {
+        const btn = e.target;
+        if (ta.value.trim().length < 20) { st.textContent = 'Сначала напиши ответ (на английском).'; return; }
+        btn.disabled = true; st.textContent = 'Gemini проверяет… (5–30 сек)';
+        try {
+          const r = await GEM.grade({ question: o.q, pts: o.pts, answer: ta.value, rubric: o.keys, lecture: lecText(o.lec) });
+          r.at = new Date().toLocaleString('ru-RU');
+          store.set('gres:' + o.id, r);
+          out.innerHTML = GEM.gradeHtml(r, md); st.textContent = '';
+        } catch (err) { st.textContent = 'Ошибка: ' + err.message; }
+        btn.disabled = false;
+      };
+    });
+  }
+
   // ---------- router ----------
   function route(keepScroll) {
     const h = location.hash.replace(/^#\/?/, '');
@@ -349,8 +405,9 @@
     if (a === 'lecture') return lecture(b);
     if (a === 'videos') return videos();
     if (a === 'tests') return tests();
+    if (a === 'open') return openPage();
     if (a === 'test') { const v = VARIANTS.find(x => x.id === b); if (v) return quiz(v.id, v.title, v.sub, v.mcq, v.open); return tests(); }
-    if (a === 'practice') { const lec = b === 'sis4' ? 'sis4' : +b; return quiz('lec' + b, 'Тесты: ' + (LEC_NAMES[b] || b), 'Все вопросы банка по этой теме', MCQ.filter(q => q.lec === lec).map(q => q.id), OPEN.filter(q => q.lec === lec).map(q => q.id)); }
+    if (a === 'practice') { const lec = b === 'sis4' ? 'sis4' : +b; return quiz('lec' + b, 'Тесты: ' + (LEC_NAMES[b] || b), 'Все тесты банка по этой лекции (Part A)', MCQ.filter(q => q.lec === lec).map(q => q.id), []); }
     if (a === 'mistakes') { const w = Object.keys(store.get('wrong', {})); return quiz('mistakes', 'Мои ошибки', w.length ? 'Вопросы, где ты ошибся. Ответь верно — и вопрос уйдёт из списка.' : 'Ошибок пока нет 🎉', w, []); }
     return home();
   }

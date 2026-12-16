@@ -1,5 +1,14 @@
 [
  {
+  "id": "guide",
+  "lec": "lecture00",
+  "title": "Как пользоваться сайтом — за минуту",
+  "status": "review",
+  "approved": false,
+  "file": "videos/guide.mp4",
+  "duration": 69
+ },
+ {
   "id": "lecturef01",
   "lec": "lecture01",
   "title": "Лекция 1 — Information Systems in Global Business Today",
@@ -9,321 +18,75 @@
   "duration": 295
  },
  {
-  "id": "quizf01",
-  "lec": "lecture01",
-  "title": "Квиз по лекции 1 — нажимай ответ прямо на видео",
+  "id": "lecturef02",
+  "lec": "lecture02",
+  "title": "Лекция 2 — Enterprise Applications (ERP) & Supply Chain",
   "status": "review",
   "approved": false,
-  "file": "videos/quizf01.mp4",
-  "duration": 362,
-  "quiz": {
-   "boxes": [
-    [
-     20.052,
-     34.259,
-     29.167,
-     13.889
-    ],
-    [
-     50.781,
-     34.259,
-     29.167,
-     13.889
-    ],
-    [
-     20.052,
-     50.463,
-     29.167,
-     13.889
-    ],
-    [
-     50.781,
-     50.463,
-     29.167,
-     13.889
-    ]
-   ],
-   "questions": [
-    {
-     "id": "L1l",
-     "n": 1,
-     "c": 1,
-     "open": 12.0,
-     "pause": 13.633,
-     "reveal": 13.883,
-     "next": 19.667
-    },
-    {
-     "id": "L1o",
-     "n": 2,
-     "c": 3,
-     "open": 21.467,
-     "pause": 27.558,
-     "reveal": 27.808,
-     "next": 32.233
-    },
-    {
-     "id": "L1p",
-     "n": 3,
-     "c": 0,
-     "open": 34.067,
-     "pause": 38.139,
-     "reveal": 38.389,
-     "next": 44.3
-    },
-    {
-     "id": "L1a",
-     "n": 4,
-     "c": 2,
-     "open": 46.133,
-     "pause": 52.203,
-     "reveal": 52.453,
-     "next": 57.2
-    },
-    {
-     "id": "L1g",
-     "n": 5,
-     "c": 1,
-     "open": 59.033,
-     "pause": 63.852,
-     "reveal": 64.102,
-     "next": 66.667
-    },
-    {
-     "id": "L1f",
-     "n": 6,
-     "c": 0,
-     "open": 68.5,
-     "pause": 71.6,
-     "reveal": 71.85,
-     "next": 77.767
-    },
-    {
-     "id": "L1b",
-     "n": 7,
-     "c": 3,
-     "open": 79.6,
-     "pause": 83.62,
-     "reveal": 83.87,
-     "next": 88.633
-    },
-    {
-     "id": "L1ad",
-     "n": 8,
-     "c": 0,
-     "open": 90.433,
-     "pause": 95.919,
-     "reveal": 96.169,
-     "next": 101.267
-    },
-    {
-     "id": "L1d",
-     "n": 9,
-     "c": 2,
-     "open": 103.067,
-     "pause": 108.822,
-     "reveal": 109.072,
-     "next": 114.0
-    },
-    {
-     "id": "L1w",
-     "n": 10,
-     "c": 0,
-     "open": 115.833,
-     "pause": 122.189,
-     "reveal": 122.439,
-     "next": 129.133
-    },
-    {
-     "id": "L1v",
-     "n": 11,
-     "c": 1,
-     "open": 130.967,
-     "pause": 136.764,
-     "reveal": 137.014,
-     "next": 142.233
-    },
-    {
-     "id": "L1e",
-     "n": 12,
-     "c": 3,
-     "open": 144.067,
-     "pause": 149.946,
-     "reveal": 150.196,
-     "next": 154.767
-    },
-    {
-     "id": "L1c",
-     "n": 13,
-     "c": 2,
-     "open": 156.6,
-     "pause": 160.898,
-     "reveal": 161.148,
-     "next": 164.933
-    },
-    {
-     "id": "L1h",
-     "n": 14,
-     "c": 1,
-     "open": 166.733,
-     "pause": 170.736,
-     "reveal": 170.986,
-     "next": 173.833
-    },
-    {
-     "id": "L1q",
-     "n": 15,
-     "c": 0,
-     "open": 175.667,
-     "pause": 180.016,
-     "reveal": 180.266,
-     "next": 185.733
-    },
-    {
-     "id": "L1i",
-     "n": 16,
-     "c": 2,
-     "open": 187.533,
-     "pause": 190.365,
-     "reveal": 190.615,
-     "next": 193.9
-    },
-    {
-     "id": "L1ae",
-     "n": 17,
-     "c": 3,
-     "open": 195.7,
-     "pause": 198.299,
-     "reveal": 198.549,
-     "next": 201.767
-    },
-    {
-     "id": "L1m",
-     "n": 18,
-     "c": 1,
-     "open": 203.6,
-     "pause": 207.673,
-     "reveal": 207.923,
-     "next": 210.7
-    },
-    {
-     "id": "L1r",
-     "n": 19,
-     "c": 1,
-     "open": 212.5,
-     "pause": 216.489,
-     "reveal": 216.739,
-     "next": 220.567
-    },
-    {
-     "id": "L1t",
-     "n": 20,
-     "c": 0,
-     "open": 222.4,
-     "pause": 225.676,
-     "reveal": 225.926,
-     "next": 231.567
-    },
-    {
-     "id": "L1s",
-     "n": 21,
-     "c": 3,
-     "open": 233.4,
-     "pause": 238.022,
-     "reveal": 238.272,
-     "next": 242.0
-    },
-    {
-     "id": "L1u",
-     "n": 22,
-     "c": 2,
-     "open": 243.833,
-     "pause": 249.3,
-     "reveal": 249.55,
-     "next": 252.867
-    },
-    {
-     "id": "L1y",
-     "n": 23,
-     "c": 0,
-     "open": 254.7,
-     "pause": 259.556,
-     "reveal": 259.806,
-     "next": 263.833
-    },
-    {
-     "id": "L1n",
-     "n": 24,
-     "c": 1,
-     "open": 265.633,
-     "pause": 269.208,
-     "reveal": 269.458,
-     "next": 275.433
-    },
-    {
-     "id": "L1x",
-     "n": 25,
-     "c": 2,
-     "open": 277.233,
-     "pause": 281.74,
-     "reveal": 281.99,
-     "next": 286.967
-    },
-    {
-     "id": "L1k",
-     "n": 26,
-     "c": 3,
-     "open": 288.8,
-     "pause": 294.735,
-     "reveal": 294.985,
-     "next": 298.867
-    },
-    {
-     "id": "L1j",
-     "n": 27,
-     "c": 1,
-     "open": 300.667,
-     "pause": 304.759,
-     "reveal": 305.009,
-     "next": 312.033
-    },
-    {
-     "id": "L1z",
-     "n": 28,
-     "c": 0,
-     "open": 313.867,
-     "pause": 320.123,
-     "reveal": 320.373,
-     "next": 323.1
-    },
-    {
-     "id": "L1aa",
-     "n": 29,
-     "c": 3,
-     "open": 324.9,
-     "pause": 330.24,
-     "reveal": 330.49,
-     "next": 334.133
-    },
-    {
-     "id": "L1ab",
-     "n": 30,
-     "c": 2,
-     "open": 335.967,
-     "pause": 340.078,
-     "reveal": 340.328,
-     "next": 342.4
-    },
-    {
-     "id": "L1ac",
-     "n": 31,
-     "c": 1,
-     "open": 344.2,
-     "pause": 349.173,
-     "reveal": 349.423,
-     "next": 352.233
-    }
-   ]
-  }
+  "file": "videos/lecturef02.mp4",
+  "duration": 299
+ },
+ {
+  "id": "lecturef03",
+  "lec": "lecture03",
+  "title": "Лекция 3 — Supply Chain: New Technology Changes How Work Is Done",
+  "file": "videos/lecturef03.mp4",
+  "duration": 298,
+  "status": "review",
+  "approved": false
+ },
+ {
+  "id": "lecturef04",
+  "lec": "lecture04",
+  "title": "Лекция 4 — CRM (Customer Relationship Management)",
+  "file": "videos/lecturef04.mp4",
+  "duration": 285,
+  "status": "review",
+  "approved": false
+ },
+ {
+  "id": "lecturef05",
+  "lec": "lecture05",
+  "title": "Лекция 5 — ERP Disadvantages, Controls and Process Redesign",
+  "file": "videos/lecturef05.mp4",
+  "duration": 274,
+  "status": "review",
+  "approved": false
+ },
+ {
+  "id": "lecturef09",
+  "lec": "lecture09",
+  "title": "Лекция 9 — Information Systems, Organizations, and Strategy",
+  "file": "videos/lecturef09.mp4",
+  "duration": 281,
+  "status": "review",
+  "approved": false
+ },
+ {
+  "id": "lecturef10",
+  "lec": "lecture10",
+  "title": "Лекция 10 — Enhancing Decision Making + Decision Theory 1",
+  "file": "videos/lecturef10.mp4",
+  "duration": 296,
+  "status": "review",
+  "approved": false
+ },
+ {
+  "id": "lecturef11",
+  "lec": "lecture11",
+  "title": "Лекция 11 — Decision Theory 2 (Games & Information) + Business Calculations",
+  "file": "videos/lecturef11.mp4",
+  "duration": 293,
+  "status": "review",
+  "approved": false
+ },
+ {
+  "id": "lecturef12",
+  "lec": "lecture12",
+  "title": "Лекция 12 — Artificial Intelligence in Business: from DSS to Generative AI",
+  "file": "videos/lecturef12.mp4",
+  "duration": 297,
+  "status": "review",
+  "approved": false
  }
 ]

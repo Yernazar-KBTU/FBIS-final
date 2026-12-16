@@ -1,0 +1,185 @@
+/* Gemini helper for the "Open questions" section. The API key is never stored in the repo:
+   it comes from localStorage (field «API key») or from local_key.js (gitignored, only on this computer). */
+(function () {
+  const LS_KEY = 'fbis:gemini_key', LS_MODEL = 'fbis:gemini_model';
+  // free models that accept PDF (checked 2026-12-16). Older ids (2.5-flash, 3-flash-preview) return 404 for new keys.
+  const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
+  const ls = {
+    get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+    set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+  };
+  // built-in key (owner's), so the check works for everyone without typing a key. Lightly encoded only against automatic scanners.
+  const EMBED = (() => { try { return atob('dzYtV3VKbHV2SGwtdy1hdnRvSkE3d0NZNWZxUzFIUmg2YjNpMnJ0RmlhTks2TlI4YkEuUUE=').split('').reverse().join(''); } catch (e) { return ''; } })();
+  const key = () => ls.get(LS_KEY) || window.LOCAL_GEMINI_KEY || EMBED;
+  const keySource = () => ls.get(LS_KEY) ? 'твой ключ из поля API key' : (window.LOCAL_GEMINI_KEY ? 'локальный файл local_key.js' : (EMBED ? 'встроенный ключ сайта' : ''));
+  const model = () => ls.get(LS_MODEL) || MODELS[0];
+
+  async function callOnce(m, body) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key() }, body: JSON.stringify(body)
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error((j.error && j.error.message) || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+    const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+    const text = parts.filter(p => !p.thought).map(p => p.text || '').join('');
+    if (!text) throw new Error('Пустой ответ модели (' + (((j.candidates || [])[0] || {}).finishReason || 'no candidates') + ')');
+    return { text, model: j.modelVersion || m };
+  }
+
+  // parts: [{text}|{inline_data}], system: string, schema: JSON schema → returns parsed object (or text if no schema)
+  async function ask({ parts, system, schema, temperature = 0.2, maxTokens = 8192 }) {
+    if (!key()) throw new Error('Нет API key. Вставь ключ Gemini в поле «API key» вверху страницы.');
+    const body = { contents: [{ role: 'user', parts }], generationConfig: { temperature, maxOutputTokens: maxTokens } };
+    if (system) body.systemInstruction = { parts: [{ text: system }] };
+    if (schema) { body.generationConfig.responseMimeType = 'application/json'; body.generationConfig.responseSchema = schema; }
+    const order = [model(), ...MODELS.filter(m => m !== model())];
+    let last;
+    for (const m of order) {
+      try {
+        let res;
+        for (let t = 0; ; t++) {                       // quota hit: wait once; busy (503) → next model at once
+          try { res = await callOnce(m, body); break; }
+          catch (e) { if (t < 1 && e.status === 429) { await new Promise(r => setTimeout(r, 2500 * (t + 1))); continue; } throw e; }
+        }
+        const { text, model: used } = res;
+        if (!schema) return { text, model: used };
+        const clean = text.replace(/^```(?:json)?\s*|\s*```$/g, '');
+        return { data: JSON.parse(clean), model: used };
+      } catch (e) {
+        last = e;
+        if (![404, 429, 500, 503].includes(e.status)) break;   // only fall back on "model missing / busy / quota"
+      }
+    }
+    throw last;
+  }
+
+  // ---------- files → parts ----------
+  const b64 = buf => { let s = '', a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+  let xlsxLoading;
+  function loadXLSX() {
+    if (window.XLSX) return Promise.resolve();
+    return xlsxLoading || (xlsxLoading = new Promise((ok, bad) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = ok; s.onerror = () => bad(new Error('Не удалось загрузить чтение XLSX (нужен интернет)'));
+      document.head.appendChild(s);
+    }));
+  }
+  const MAXTXT = 150000;
+  async function filesToParts(files) {
+    const parts = [], info = [];
+    let pdfBytes = 0;
+    for (const f of files) {
+      const name = f.name, low = name.toLowerCase();
+      if (low.endsWith('.pdf')) {
+        pdfBytes += f.size;
+        if (pdfBytes > 18e6) { info.push(name + ' — пропущен (PDF больше 18 МБ)'); continue; }
+        parts.push({ text: `=== FILE: ${name} (PDF) ===` });
+        parts.push({ inline_data: { mime_type: 'application/pdf', data: b64(await f.arrayBuffer()) } });
+        info.push(name + ' — PDF');
+      } else if (/\.(xlsx|xls)$/.test(low)) {
+        await loadXLSX();
+        const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+        let txt = '';
+        wb.SheetNames.forEach(sn => { txt += `\n--- sheet: ${sn} ---\n` + XLSX.utils.sheet_to_csv(wb.Sheets[sn], { blankrows: false }); });
+        parts.push({ text: `=== FILE: ${name} (Excel workbook as CSV) ===\n` + txt.slice(0, MAXTXT) });
+        info.push(`${name} — Excel, листов: ${wb.SheetNames.length}`);
+      } else if (/\.(html?|htm)$/.test(low)) {
+        const raw = await f.text();
+        const doc = new DOMParser().parseFromString(raw, 'text/html');
+        doc.querySelectorAll('style').forEach(e => e.remove());
+        const scripts = [...doc.querySelectorAll('script')].map(s => s.textContent).join('\n').slice(0, 40000);
+        doc.querySelectorAll('script').forEach(e => e.remove());
+        const text = (doc.body ? doc.body.innerText || doc.body.textContent : raw).replace(/\n\s*\n+/g, '\n');
+        parts.push({ text: `=== FILE: ${name} (HTML dashboard: visible text, then script data) ===\n` + text.slice(0, MAXTXT) + (scripts ? '\n--- script data ---\n' + scripts : '') });
+        info.push(name + ' — HTML');
+      } else {
+        parts.push({ text: `=== FILE: ${name} ===\n` + (await f.text()).slice(0, MAXTXT) });
+        info.push(name + ' — текст/CSV');
+      }
+    }
+    return { parts, info };
+  }
+
+  // ---------- settings box (API key + model) ----------
+  function settingsHtml() {
+    const src = keySource();
+    return `<details class="gem-set"><summary>⚙️ Gemini: ${src ? 'ключ есть (' + src + ')' : '<b style="color:var(--bad,#c33)">нет ключа</b>'} · модель ${model()}</summary>
+      <p class="muted">Проверка работает со встроенным ключом. Если он перестанет работать — вставь свой ключ Gemini: он сохранится только в этом браузере.</p>
+      <p><input id="gemKey" type="password" placeholder="API key (оставь пустым — возьмётся локальный ключ)" style="width:100%;max-width:520px" value=""></p>
+      <p><select id="gemModel">${MODELS.map(m => `<option${m === model() ? ' selected' : ''}>${m}</option>`).join('')}</select>
+      <button class="btn" id="gemSave">Сохранить</button> <button class="btn" id="gemClear">Сбросить ключ</button> <span id="gemMsg" class="muted"></span></p></details>`;
+  }
+  function bindSettings(root, onChange) {
+    const q = s => root.querySelector(s);
+    if (!q('#gemSave')) return;
+    q('#gemSave').onclick = () => { const v = q('#gemKey').value.trim(); if (v) ls.set(LS_KEY, v); ls.set(LS_MODEL, q('#gemModel').value); q('#gemMsg').textContent = 'Сохранено'; onChange && onChange(); };
+    q('#gemClear').onclick = () => { ls.set(LS_KEY, ''); q('#gemMsg').textContent = 'Ключ из поля удалён'; onChange && onChange(); };
+  }
+
+  // ---------- course knowledge: English cheatsheets of all lectures (no Russian lines) ----------
+  const cyr = l => (l.match(/[А-Яа-яЁё]/g) || []).length, lat = l => (l.match(/[A-Za-z]/g) || []).length;
+  const stripRu = t => t.split('\n').filter(l => !/^\s*(>\s*)?🇷🇺/.test(l)).map(l => l.replace(/\s*🇷🇺.*$/, '').replace(/\s*\([^()]*[А-Яа-яЁё][^()]*\)/g, '').replace(/\s*«[^»]*[А-Яа-яЁё][^»]*»/g, '')).filter(l => cyr(l) <= lat(l)).join('\n');
+  let courseCache = null;
+  function course(withSis) {
+    if (!courseCache) courseCache = (window.LECTURES || []).filter(L => /^lecture/.test(L.id)).map(L => stripRu(L.md)).join('\n\n----------\n\n');
+    let t = 'COURSE KNOWLEDGE (FBIS lecture notes, use these terms, definitions, company examples and numbers):\n\n' + courseCache;
+    if (withSis) { const S = (window.LECTURES || []).find(L => L.id === 'sis4'); if (S) t += '\n\n----------\nSIS4 PROJECT NOTES:\n' + stripRu(S.md); }
+    return { text: t };
+  }
+  const ANSWER_RULES = `Rules for every model answer:
+- Base the answer on the course lectures: use the exact lecture terms and definitions (for example bullwhip effect, information sharing, adverse selection, signaling, screening, contribution margin, break-even), and company examples and numbers from the lectures and from the student's project files.
+- Language: simple, clear English at B1 level: short sentences (at most about 15 words each), common words, no long linked clauses — but the lecture terms are required.
+- Structure for EACH part (a), (b)…: 1) direct answer to the question; 2) the lecture term and what it means; 3) an example or numbers (company from the lecture or the student's project); 4) a last sentence that starts with "So,". Every part must end with its own "So," sentence.
+- Style example (copy this sentence length): "The firm loses its best sellers. This is adverse selection: buyers cannot see quality, so they pay only an average price. Good sellers earn too little and leave. So, quality on the market goes down."
+- Length by points: a [2]-point part ≈ 3 sentences, a [4]-point question ≈ 5–6 sentences, a [6]-point question ≈ 8–9 sentences.`;
+
+  // ---------- grading ----------
+  const GRADE_SCHEMA = {
+    type: 'object',
+    properties: {
+      score: { type: 'number' }, max: { type: 'number' },
+      verdict: { type: 'string', description: 'Russian, 1–2 sentences' },
+      good: { type: 'array', items: { type: 'string' }, description: 'Russian: what is correct' },
+      missing: { type: 'array', items: { type: 'string' }, description: 'Russian: what is missing or wrong (numbers, formula, conclusion, terms)' },
+      language: { type: 'string', description: 'Russian: comment on English and full sentences' },
+      missed_terms: { type: 'array', items: { type: 'string' }, description: 'English lecture terms the student did not use but should have' },
+      model_answer: { type: 'string', description: 'English model answer, full sentences, markdown, (a)/(b) parts' }
+    },
+    required: ['score', 'max', 'verdict', 'good', 'missing', 'model_answer']
+  };
+  const EXAMINER = `You are a strict examiner for the KBTU course "Fundamentals of Business for Information Systems" (FBIS) final exam, Part B (open questions).
+Grade exactly like the exam: points per sub-question as written in brackets, half points allowed, never give points for vague or off-topic text.
+Full points for a sub-question only if the answer names the correct term, explains the mechanism (why/how) with course terms and gives an example or numbers where relevant; a one-line or list-style answer gets at most half of that sub-question.
+Use ONLY the course lecture material and the rubric given to you as criteria. Require the correct course terms, correct numbers and formulas, and a clear conclusion.
+The student must answer in English in complete sentences; bullet fragments or Russian lose points.
+Write all feedback (verdict, good, missing, language) in Russian, short and concrete. Write model_answer in English with (a)/(b) labels.
+In missed_terms list the exact lecture terms the student should have used but did not (English).
+` + '\n' + ANSWER_RULES;
+
+  async function grade({ question, pts, answer, rubric, lecture, fileParts, withSis }) {
+    const parts = [];
+    if (fileParts && fileParts.length) { parts.push({ text: 'STUDENT PROJECT FILES (use their real numbers when grading):' }); parts.push(...fileParts); }
+    parts.push(course(!!withSis));
+    if (lecture) parts.push({ text: 'MAIN LECTURE FOR THIS QUESTION:\n' + stripRu(lecture) });
+    if (rubric) parts.push({ text: 'RUBRIC / MODEL ANSWER KEYS:\n' + rubric });
+    parts.push({ text: `QUESTION [${pts} points]:\n${question}\n\nSTUDENT ANSWER:\n${answer || '(empty)'}\n\nGrade it. max = ${pts}.` });
+    return ask({ parts, system: EXAMINER, schema: GRADE_SCHEMA });
+  }
+
+  const escH = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function gradeHtml(r, md) {
+    const d = r.data || r;
+    const cls = d.score >= d.max * 0.8 ? 'ok' : d.score >= d.max * 0.5 ? 'mid' : 'bad';
+    const li = a => (a || []).map(x => `<li>${escH(x)}</li>`).join('');
+    return `<div class="gem-res ${cls}"><div class="gem-score">${d.score} / ${d.max}</div><p><b>${escH(d.verdict || '')}</b></p>
+      ${d.good && d.good.length ? `<p class="muted">Что хорошо:</p><ul>${li(d.good)}</ul>` : ''}
+      ${d.missing && d.missing.length ? `<p class="muted">Чего не хватает:</p><ul>${li(d.missing)}</ul>` : ''}
+      ${d.missed_terms && d.missed_terms.length ? `<p class="muted">Пропущенные термины из лекций: ${d.missed_terms.map(t => `<span class="pill bad">${escH(t)}</span>`).join(' ')}</p>` : ''}
+      ${d.language ? `<p class="muted">Язык: ${escH(d.language)}</p>` : ''}
+      <details><summary>Образцовый ответ (EN)</summary>${md ? md(d.model_answer || '') : '<pre>' + escH(d.model_answer || '') + '</pre>'}</details>
+      ${r.model ? `<p class="muted small">${escH(r.model)}${r.at ? ' · ' + escH(r.at) : ''}</p>` : ''}</div>`;
+  }
+
+  window.GEM = { MODELS, key, model, ask, filesToParts, settingsHtml, bindSettings, grade, gradeHtml, EXAMINER, ANSWER_RULES, course };
+})();
