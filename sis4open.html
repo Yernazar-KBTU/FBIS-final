@@ -36,6 +36,7 @@
 <footer class="credit" style="text-align:center;color:var(--muted,#888);font-size:14px;padding:28px 16px 40px">Сделал Ерназар Алтынбеков · Instagram: <a href="https://instagram.com/e.haitani" target="_blank" rel="noopener">@e.haitani</a></footer>
 <script src="data/lectures.js?v=12161954"></script>
 <script src="data/bank_open.js?v=12161954"></script>
+<script src="data/bank_ru_open.js?v=12162025"></script>
 <script src="local_key.js?v=12161954"></script>
 <script src="gemini.js?v=12162025"></script>
 <script>
@@ -99,9 +100,9 @@ Part 6 Recommendation and limitations (2 pts): evaluate low-price, differentiati
   let mode = get('sis:mode', 'a');
   function render() {
     const MODES = [['a', 'а) Файлы → готовые ответы'], ['b', 'б) Файлы + мой ответ → проверка'], ['c', 'в) Без файлов → проверка']];
-    let h = `<h1>Q1–Q2: мой проект (SIS4)</h1>
-      <p class="muted">Личная страница: не попадает в GitHub. Вопросы — все возможные по Part 1–6 задания SIS4 (как в 0 варианте). Отвечай на английском полными предложениями.</p>
-      ${GEM.settingsHtml()}
+    let h = `<h1>Q1–Q2: твой проект (SIS4)</h1>
+      <p class="muted">Загрузи файлы своего SIS4 — они остаются только в твоём браузере. Вопросы — все возможные по Part 1–6 задания SIS4 (как в 0 варианте). Отвечай на английском полными предложениями.</p>
+      ${GEM.settingsHtml()}${GEM.levelHtml()}
       <div class="modes">${MODES.map(([k, t]) => `<button class="btn${k === mode ? ' on' : ''}" data-mode="${k}">${t}</button>`).join('')}</div>`;
     if (mode !== 'c') h += `<div class="filebox"><b>Файлы проекта</b> (PDF отчёт, XLSX, CSV, HTML дашборд — как в папке sis4/):
         <label class="drop" id="drop"><input type="file" id="files" multiple accept=".pdf,.xlsx,.xls,.csv,.html,.htm,.txt">
@@ -113,8 +114,8 @@ Part 6 Recommendation and limitations (2 pts): evaluate low-price, differentiati
     PARTS.forEach(p => {
       h += `<div class="part"><h2>${esc(p.t)}</h2>`;
       p.qs.forEach(q => {
-        h += `<div class="card" style="margin:10px 0" data-q="${q.id}"><div class="muted small">${q.id} · ${q.pts} pts</div><p class="gq-q">${esc(q.q)}</p>`;
-        if (mode === 'a') { const g = get('sis:gen:' + q.id, null); h += `<div data-gen>${g ? `<div class="gen">${GEM.answerBlock(g)}</div>` : ''}</div>`; }
+        h += `<div class="card" style="margin:10px 0" data-q="${q.id}"><div class="muted small">${q.id} · ${q.pts} pts</div><p class="gq-q">${esc(q.q)}</p>${GEM.qRuHtml(q.q, ((window.RU_OPEN || {})[q.id] || {}).q)}`;
+        if (mode === 'a') { const g = get('sis:gen:' + q.id, null); h += `<div data-gen>${g ? `<div class="gen">${GEM.answerBlock(g, q.q)}</div>` : ''}</div>`; }
         else {
           const r = get('sis:res:' + mode + ':' + q.id, null);
           h += `<textarea rows="7" placeholder="Answer in English, full sentences, with your real numbers…">${esc(get('sis:ans:' + q.id, ''))}</textarea>
@@ -175,19 +176,29 @@ Part 6 Recommendation and limitations (2 pts): evaluate low-price, differentiati
     });
   }
 
-  const GEN_SCHEMA = { type: 'object', properties: { answers: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, terms: { type: 'array', items: { type: 'string' }, description: 'exact lecture terms (POWER TERMS) this answer will use, chosen before writing' }, answer: { type: 'string', description: 'uses every term from terms; key points in ==…==; each part on its own line (a) …' } }, required: ['id', 'terms', 'answer'], propertyOrdering: ['id', 'terms', 'answer'] } } }, required: ['answers'] };
+
+  // lecture concepts the examiner expects in each Part (exact lecture wording)
+  const HOOKS = {
+    1: "business model (L1); improved decision making instead of forecasts, best guesses, luck (L1); customer segments (L4); Porter's competitive forces model: traditional competitors (rivalry), new market entrants, customers (bargaining power), substitute products and services (L9); focus on a particular segment or niche (L9); semistructured decision (L10); Business Intelligence (BI) environment (L10); Intelligence → Design → Choice → Implementation (L10); competitive advantage (L1)",
+    2: "data vs information: Input → Processing → Output (L1); traditional competitors (rivalry) (L9); information quality (L10); BI environment: data from the business environment (L10); ad hoc query (L10); management filters (L10); information asymmetry / adverse selection when buyers cannot see quality (L11); academic integrity (L11); factual checking (L12)",
+    3: "information quality (L10); common standardized definitions and formats (L2); single source of truth (L2); data model and relational database (L3); batch updating vs real-time updating (L3); data workers (L1); garbage in → wrong decisions: Information quality is the 1st reason IT investments don't pay off (L10)",
+    4: "dashboards/scorecards (L10); KPIs (key performance indicators) (L10); drill down (L10); data visualization (L10); balanced scorecard (L10); delivery platform — MIS, DSS, ESS (L10); parameterized reports vs ad hoc query (L10); 'what-if' analysis (L10); structured / semistructured / unstructured decisions (L10); BI dashboards answer 'what happened?' (L12); middle managers / senior managers (L10)",
+    5: "Contribution margin (CM) = Price − Variable cost per unit (L11); Break-even quantity = Fixed costs ÷ CM (L11); price cut or VC ↑ → CM ↓ → break-even ↑ (L11); fixed costs vs variable costs (L3); sensitivity analysis and 'what-if' analysis (L10); expected value E(X) = Σ pᵢxᵢ (L10); NPV > 0 (L11); financial assumptions vs collected market data; information quality (L10)",
+    6: "Porter's competitive strategies: cost leadership (low-cost producer), differentiation, focus on a particular segment or niche (L9); new market entrants, high barriers to entry, switching costs, brands and loyal customer bases (L9); decisions under risk and uncertainty: EMV, Maximin (Wald), Maximax, Hurwicz, risk-averse (L10); sensitivity analysis (L10); Intelligence → Design → Choice → Implementation (L10); real-time updating (L3); GenAI is probabilistic, needs factual checking, context window ≠ verified knowledge, human defines policy (L12); improved decision making (L1)"
+  };
+  const GEN_SCHEMA = { type: 'object', properties: { answers: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, terms: { type: 'array', items: { type: 'string' }, description: '1–3 lecture terms that really help explain this answer, chosen before writing' }, answer: { type: 'string', description: 'explains WHY with the project facts; key answer words in ==…==' } }, required: ['id', 'terms', 'answer'], propertyOrdering: ['id', 'terms', 'answer'] } } }, required: ['answers'] };
   async function generateAll() {
     const prog = $app.querySelector('#prog'), btn = $app.querySelector('#genAll');
     if (!FILES) { prog.textContent = 'Сначала выбери файлы проекта.'; return; }
     btn.disabled = true;
-    const sys = GEM.EXAMINER + `\nNow you are NOT grading: you write full-mark model answers for the student's own SIS4 project, using ONLY facts and numbers from the attached files (report, workbook, dataset, dashboard). Never invent numbers; if something is not in the files, say what the student should check. Use (a)/(b) labels when the question has parts and show formulas with the student's numbers.\n` + GEM.ANSWER_RULES + `\nReturn JSON {answers:[{id, terms, answer}]} with one answer per question id: first pick the lecture terms, then write the answer using all of them.`;
+    const sys = GEM.EXAMINER + `\nNow you are NOT grading: you write full-mark model answers for the student's own SIS4 project, using ONLY facts and numbers from the attached files (report, workbook, dataset, dashboard). Never invent numbers; if something is not in the files, say what the student should check. Use (a)/(b) labels when the question has parts and show formulas with the student's numbers.\n` + GEM.ANSWER_RULES + `\nReturn JSON {answers:[{id, terms, answer}]} with one answer per question id: first pick the few lecture terms that help, then write an answer that explains why.`;
     let done = 0, left = PARTS.length, errs = [];
     prog.textContent = `Пишу ответы на все 6 Part сразу… 0 готово`;
     await Promise.all(PARTS.map(async p => {
       const list = p.qs.map(q => `${q.id} [${q.pts} points]: ${q.q}`).join('\n');
       try {
-        const r = await GEM.ask({ parts: [GEM.course(true), { text: 'STUDENT PROJECT FILES:' }, ...FILES.parts, { text: 'ASSIGNMENT:\n' + TASK + '\n\nWrite model answers for these questions:\n' + list }], system: sys, schema: GEN_SCHEMA, maxTokens: 12000 });
-        (r.data.answers || []).forEach(a => { if (ALLQ[a.id]) { set('sis:gen:' + a.id, a.answer); done++; const box = $app.querySelector(`[data-q="${a.id}"] [data-gen]`); if (box) box.innerHTML = `<div class="gen">${GEM.answerBlock(a.answer)}</div>`; } });
+        const r = await GEM.ask({ parts: [GEM.course(true), { text: 'STUDENT PROJECT FILES:' }, ...FILES.parts, { text: 'ASSIGNMENT:\n' + TASK + '\n\nLECTURE CONCEPTS THAT OFTEN FIT THIS PART (optional — use 1–2 per question only where they help explain WHY, each linked to a concrete project fact):\n' + (HOOKS[p.n] || '') + '\n\nWrite model answers for these questions:\n' + list }], system: sys, schema: GEN_SCHEMA, maxTokens: 12000 });
+        (r.data.answers || []).forEach(a => { if (ALLQ[a.id]) { set('sis:gen:' + a.id, a.answer); done++; const box = $app.querySelector(`[data-q="${a.id}"] [data-gen]`); if (box) box.innerHTML = `<div class="gen">${GEM.answerBlock(a.answer, ALLQ[a.id].q)}</div>`; } });
       } catch (e) { errs.push(`Part ${p.n}: ${e.message}`); }
       left--; prog.textContent = `Осталось Part: ${left} · готово ответов: ${done}`;
     }));

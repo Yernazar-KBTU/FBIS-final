@@ -86,7 +86,6 @@
     { id: 'v1', title: 'Вариант 1', sub: 'Та же структура, новые вопросы', mcq: pick('a'), open: ['S1', 'S5', 'I1', 'H1'] },
     { id: 'v2', title: 'Вариант 2', sub: 'Та же структура, новые вопросы', mcq: pick('b'), open: ['S2', 'S6', 'I2', 'H2'] },
     { id: 'v3', title: 'Вариант 3', sub: 'Та же структура, новые вопросы', mcq: pick('c'), open: ['S3', 'S7', 'I3', 'H3'] },
-    { id: 'midend', title: 'Мидка и ендка', sub: `${(window.MIDEND || []).length} настоящих вопросов с мидтерма и эндтерма, без повторов.`, mcq: window.MIDEND || [], open: [], big: true },
     { id: 'all', title: 'Все возможные тесты', sub: `Все ${MCQ.length} тестов банка по всем лекциям, по порядку лекций (только Part A).`, mcq: MCQ.map((q, i) => [q, i]).sort((x, y) => { const o = l => { const k = [1, 2, 3, 4, 5, 9, 10, 11, 12].indexOf(l); return k < 0 ? 99 : k; }; return o(x[0].lec) - o(y[0].lec) || x[1] - y[1]; }).map(x => x[0].id), open: [], big: true },
     { id: 'full', title: 'Полный вариант — ВСЁ', sub: `Все ${MCQ.length} тестов + все ${OPEN.length} open. Ничего не остаётся.`, mcq: MCQ.map(q => q.id), open: OPEN.map(q => q.id), big: true }
   ];
@@ -251,7 +250,7 @@
     const wrong = store.get('wrong', {});
     const lecs = Object.keys(LEC_NAMES).filter(k => MCQ.some(q => String(q.lec) === k));
     $app.innerHTML = `<h1>Тесты</h1><p class="muted">Режим «Учёба» — ответ сразу. Режим «Экзамен» — ответы после проверки. Прогресс сохраняется в браузере.</p>
-      <div class="grid">${VARIANTS.filter(v => ['zero', 'midend', 'all'].includes(v.id)).map(v => {
+      <div class="grid">${VARIANTS.filter(v => ['zero', 'all'].includes(v.id)).map(v => {
         const res = store.get('res:' + v.id, null);
         return `<a class="card" href="#/test/${v.id}"><div class="t">${v.title}</div><div class="s">${v.sub}</div>${res ? `<div class="s"><span class="pill">${res.ok}/${res.total}</span></div>` : ''}</a>`; }).join('')}</div>
       <h2>По лекциям</h2><div class="grid">${lecs.filter(k => k !== 'sis4').map(k => { const res = store.get('res:lec' + k, null); return `<a class="card" href="#/practice/${k}"><div class="t">${LEC_NAMES[k]}</div><div class="s">${MCQ.filter(q => String(q.lec) === k).length} тестов</div>${res ? `<div class="s"><span class="pill">${res.ok}/${res.total}</span></div>` : ''}</a>`; }).join('')}</div>`;
@@ -359,7 +358,7 @@
     const short = o.q.length > 150 ? o.q.slice(0, 150) + '…' : o.q;
     return `<details class="gq" data-gq="${o.id}"${txt || res ? ' open' : ''}>
       <summary><span class="pill">${esc(o.id)}</span> <span class="muted">${esc(LEC_NAMES[o.lec] || '')} · ${o.pts} pts${res ? ' · ✔ ' + res.data.score + '/' + res.data.max : ''}</span><br>${esc(short)}</summary>
-      <div class="gq-body"><p class="gq-q">${esc(o.q)}</p>
+      <div class="gq-body"><p class="gq-q">${esc(o.q)}</p>${GEM.qRuHtml(o.q, (RUO[o.id] || {}).q)}
       <textarea rows="8" placeholder="Answer in English, in full sentences. (a) … (b) …">${esc(txt)}</textarea>
       <p><button class="btn primary" data-act="grade">Проверить (Gemini)</button> <span class="muted" data-st></span></p>
       <div data-res>${res ? GEM.gradeHtml(res, md) : ''}</div></div></details>`;
@@ -368,9 +367,9 @@
     setTab('open');
     const all = openList();
     const groups = [['info', 'Q3 — Information sharing и supply chain'], ['hidden', 'Q4 — Hidden quality: adverse selection, signaling, screening'], ['other', 'Другие опены по лекциям']];
-    let html = `<h1>Open questions</h1><p class="muted">Пиши ответ на английском полными предложениями. Gemini проверяет как экзаменатор: балл, чего не хватает, образцовый ответ. Отзыв — на русском. Ответы и оценки сохраняются в этом браузере.</p>${window.GEM ? GEM.settingsHtml() : ''}
-      <h2>Q1–Q2: мой проект (SIS4)</h2>` +
-      `<div class="grid"><a class="card" href="sis4open.html"><div class="t">Мой проект — ответы и проверка</div><div class="s">Загрузи файлы SIS4: Gemini напишет ответы на все вопросы Part 1–6 или проверит твои</div></a></div>` +
+    let html = `<h1>Open questions</h1><p class="muted">Пиши ответ на английском полными предложениями. Gemini проверяет как экзаменатор: балл, чего не хватает, образцовый ответ. Отзыв — на русском. Ответы и оценки сохраняются в этом браузере.</p>${window.GEM ? GEM.settingsHtml() + GEM.levelHtml() : ''}
+      <h2>Q1–Q2: твой проект (SIS4)</h2>` +
+      `<div class="grid"><a class="card" href="sis4open.html"><div class="t">Твой SIS4 — ответы и проверка</div><div class="s">Загрузи файлы SIS4: Gemini напишет ответы на все вопросы Part 1–6 или проверит твои</div></a></div>` +
       `<h2>Q3–Q4 и все возможные опены (${all.length})</h2>`;
     groups.forEach(([k, t]) => { const qs = all.filter(o => o.kind === k); html += `<h3>${t} (${qs.length})</h3>` + qs.map(openCard).join(''); });
     $app.innerHTML = html;
